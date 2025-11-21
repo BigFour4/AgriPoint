@@ -26,7 +26,7 @@ Registers Farmers details and initiate verification
 - POST: `/farmers`
   ```js
   {
-    status: "approved" | "declined";
+    status: "pending" |"verified" | "rejected";
   }
   ```
 
