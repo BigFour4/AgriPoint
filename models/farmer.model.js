@@ -1,15 +1,18 @@
 import mongoose from "mongoose";
 
 const farmerSchema = new mongoose.Schema({
-  user_id: { type: mongoose.Schema.Types.ObjectId, 
+  user_id: { 
+    type: mongoose.Schema.Types.ObjectId, 
     ref: "User", 
-    required: true },
-    farmname: { type: String, 
-    required: true },
+    required: false },
+
+    farmname: { 
+    type: String, 
+    required: false },
 
   address: { 
     type: String, 
-    required: true 
+    required: false
 },
   
   status: {

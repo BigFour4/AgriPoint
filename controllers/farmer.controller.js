@@ -25,7 +25,6 @@ export const registerFarmer = async (req, res) => {
       user_id: req.user.id,
       farmname,
       address,
-      geo_coordinates,
       verification_docs,
     });
 
