@@ -7,6 +7,7 @@ import authRouter from "./routes/user.auth.route.js";
 import farmerRouter from "./routes/farmer.route.js";
 import adminRouter from "./routes/admin.route.js";
 import buyerRouter from "./routes/buyer.route.js";
+import logisticsRouter from "./routes/logistics.route.js";
 // import { CustomResponse } from "./utils/response.js";
 
 const app = express();
@@ -40,6 +41,9 @@ app.use("/api/v1", adminRouter);
 
 //Buyer path
 app.use("/api/v1", buyerRouter);
+
+//Logistics path
+app.use("/api/v1", logisticsRouter);
 
 app.listen(PORT, () => {
   DB();

@@ -98,7 +98,7 @@ export const signup = async (req, res) => {
 
     const ModelToCreate = roleModels[role];
     if (ModelToCreate) {
-      await ModelToCreate.create([{ user_id: newUser._id }], { session });
+      await ModelToCreate.create([{ userId: newUser._id }], { session });
     }
 
     await session.commitTransaction();

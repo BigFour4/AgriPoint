@@ -6,6 +6,11 @@ import multer from "multer";
 const upload = multer({ dest: "uploads/" });
 
 const farmerRouter = Router();
-farmerRouter.post("/register", verifyToken, upload.array("verification_docs", 5), registerFarmer);
+farmerRouter.post(
+  "/farmer/onboard",
+  verifyToken,
+  upload.array("verification_docs", 5),
+  registerFarmer,
+);
 
 export default farmerRouter;

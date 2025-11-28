@@ -1,8 +1,6 @@
 import mongoose from "mongoose";
 import Buyer from "../models/buyer.model.js";
 
-
-// ---------------- GET BUYER PROFILE ----------------
 export const getBuyerProfile = async (req, res) => {
   try {
     const buyer = await Buyer.findOne({ userId: req.user.id });
@@ -17,8 +15,6 @@ export const getBuyerProfile = async (req, res) => {
   }
 };
 
-
-// ---------------- PATCH BUYER PROFILE (PARTIAL UPDATE) ----------------
 export const patchBuyerProfile = async (req, res) => {
   try {
     const updates = req.body; // Only update provided fields
@@ -26,7 +22,7 @@ export const patchBuyerProfile = async (req, res) => {
     const buyer = await Buyer.findOneAndUpdate(
       { userId: req.user.id },
       { $set: updates },
-      { new: true }
+      { new: true },
     );
 
     if (!buyer) {
@@ -39,8 +35,6 @@ export const patchBuyerProfile = async (req, res) => {
   }
 };
 
-
-// ---------------- PUT BUYER PROFILE (FULL REPLACE) ----------------
 export const putBuyerProfile = async (req, res) => {
   try {
     const replaceData = req.body; // Replace entire document
@@ -48,7 +42,7 @@ export const putBuyerProfile = async (req, res) => {
     const buyer = await Buyer.findOneAndUpdate(
       { userId: req.user.id },
       replaceData,
-      { new: true, overwrite: true } // overwrite replaces the entire doc
+      { new: true, overwrite: true }, // overwrite replaces the entire doc
     );
 
     if (!buyer) {
