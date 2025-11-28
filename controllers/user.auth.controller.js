@@ -2,59 +2,80 @@
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
+import Joi from "joi";
 import { JWT_SECRET, JWT_EXPIRES_IN } from "../config/env.js";
 import cloudinary from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
 import Farmer from "../models/farmer.model.js";
 
+const signupSchema = Joi.object({
+  fName: Joi.string().required().min(3),
+  lName: Joi.string().required().min(3),
+  middlename: Joi.string().min(3).optional(),
+  email: Joi.string().email().required(),
+  phone: Joi.string().required().min(11),
+  nin: Joi.string().required().min(11),
+  password: Joi.string().required().min(8),
+  role: Joi.string().valid("farmer", "buyer", "logistics").required(),
+});
 
-
+const signinSchema = Joi.object({
+  email: Joi.string().email().required(),
+  password: Joi.string().required().min(8),
+});
 
 export const signup = async (req, res) => {
-
+  const response = new CustomResponse(res);
   const session = await mongoose.startSession();
-  session.startTransaction();
 
-const response = new CustomResponse(res);
   try {
-    const { fName, lName, middlename, email, phone, nin, password, role } = req.body;
+    // 1. Validation
+    const { error, value } = signupSchema.validate(req.body);
+    if (error) return response.error(400, error.details[0].message, null);
 
-    // Validate role
-    if (!["farmer", "buyer", "logistics"].includes(role)) {
-      await session.abortTransaction();
-      session.endSession();
-      // return res.status(400).json({ message: "Invalid role" });
-      return response.error(400,"Invalid role",null)
-    }
+    const { fName, lName, middlename, email, phone, nin, password, role } =
+      value;
 
-    // Check if email exists
-    const existingUser = await User.findOne({ email }).session(session);
-    if (existingUser) {
-      await session.abortTransaction();
-      session.endSession();
-      return res.status(400).json({ message: "User already exists" });
-    }
+    // 2. Check Existence (Concurrent)
+    const [existingEmail, existingNin, existingPhone] = await Promise.all([
+      User.findOne({ email }),
+      User.findOne({ nin }),
+      User.findOne({ phone }),
+    ]);
 
-    // Hash password
+    if (existingEmail)
+      return response.error(400, "User with this email already exists", null);
+    if (existingNin)
+      return response.error(400, "User with this NIN already exists", null);
+    if (existingPhone)
+      return response.error(
+        400,
+        "User with this Phone Number already exists",
+        null,
+      );
+
+    // 3. Prepare Data (Hash & Upload)
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Avatar upload (optional)
     let avatar = null;
     if (req.file) {
+      // Note: Error handling for cloudinary should be here
       const upload = await cloudinary.uploader.upload(req.file.path, {
         folder: `agrilink/${role}s`,
       });
       avatar = { url: upload.secure_url, public_id: upload.public_id };
     }
 
-    // Create user inside transaction
-    let newUserArr = await User.create(
+    // 4. Transaction Start
+    session.startTransaction();
+
+    const [newUser] = await User.create(
       [
         {
-          fName,
+          fName, // Ensure your User model uses 'fName', or map it: firstname: fName
           lName,
           middlename,
           email,
@@ -65,63 +86,52 @@ const response = new CustomResponse(res);
           avatar,
         },
       ],
-      { session }
+      { session },
     );
 
-    const newUser = newUserArr[0];
+    // 5. Dynamic Profile Creation Strategy
+    const roleModels = {
+      buyer: Buyer,
+      farmer: Farmer,
+      // logistics: Logistics,
+    };
 
-// Create role-specific profile
-if (role === "buyer") {
-  await Buyer.create([{ userId: new mongoose.Types.ObjectId(newUser._id) }], { session });
-}
+    const ModelToCreate = roleModels[role];
+    if (ModelToCreate) {
+      await ModelToCreate.create([{ user_id: newUser._id }], { session });
+    }
 
-if (role === "farmer") {
-  await Farmer.create([{ userId: new mongoose.Types.ObjectId(newUser._id) }], { session });
-}
+    await session.commitTransaction();
 
-if (role === "logistics") {
-  await Logistics.create([{ userId: new mongoose.Types.ObjectId(newUser._id) }], { session });
-}
-
-await session.commitTransaction();
-session.endSession();
-
-
-
-    
-
-
-    // Generate JWT
-    const token = jwt.sign({ id: newUser.id, role: newUser.role }, JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN,
-    });
+    // 6. Generate Token
+    const token = jwt.sign(
+      { id: newUser._id, role: newUser.role },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN },
+    );
 
     return res.status(201).json({
       message: "Signup successful",
       user: {
         id: newUser._id,
-        firstname: newUser.firstname,
-        lastname: newUser.lastname,
-        middlename: newUser.middlename,
+        fName: newUser.fName, // Fixed from firstname
+        lName: newUser.lName, // Fixed from lastname
         email: newUser.email,
-        phonenumber: newUser.phonenumber,
-        nin: newUser.nin,
         role: newUser.role,
         avatar: newUser.avatar?.url || null,
       },
       token,
     });
   } catch (error) {
-    await session.abortTransaction();
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    console.error("Signup Error:", error);
+    return response.error(500, "Something went wrong", error.message);
+  } finally {
     session.endSession();
-
-    return res.status(500).json({
-      message: "Something went wrong",
-      error: error.message,
-    });
   }
 };
-
 
 //signin logic
 
@@ -129,12 +139,12 @@ export const signin = async (req, res) => {
   const response = new CustomResponse(res); // initialize response
 
   try {
-    const { email, password } = req.body;
-
-    // Validate input
-    if (!email || !password) {
-      return response.error(400, "Email and password are required", null);
+    const { error } = signinSchema.validate(req.body);
+    if (error) {
+      return response.error(400, error.details[0].message, null);
     }
+
+    const { email, password } = req.body;
 
     // Find user
     const user = await User.findOne({ email });
@@ -149,11 +159,9 @@ export const signin = async (req, res) => {
     }
 
     // Generate token
-    const token = jwt.sign(
-      { id: user._id, role: user.role },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
-    );
+    const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, {
+      expiresIn: JWT_EXPIRES_IN,
+    });
 
     // Send success response
     return response.success(200, "Signin successful", {
@@ -161,7 +169,6 @@ export const signin = async (req, res) => {
       role: user.role,
       token,
     });
-
   } catch (error) {
     return response.error(500, "Something went wrong", error.message);
   }
