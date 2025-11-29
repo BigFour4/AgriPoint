@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import Joi from "joi";
-import { JWT_SECRET, JWT_EXPIRES_IN } from "../config/env.js";
+import { JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV } from "../config/env.js";
 import cloudinary from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
@@ -159,17 +159,43 @@ export const signin = async (req, res) => {
     }
 
     // Generate token
-    const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, {
+    const token = jwt.sign({ id: user._id }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
 
-    // Send success response
-    return response.success(200, "Signin successful", {
-      id: user._id,
-      role: user.role,
-      token,
+    // set cookie
+    res.cookie("token", token, {
+      maxAge: 60 * 60 * 1000, // 1 hour (in ms)
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      path: "/",
     });
+
+    // Send success response
+    return response.success(200, "Signin successful");
   } catch (error) {
     return response.error(500, "Something went wrong", error.message);
+  }
+};
+
+export const authDetails = async (req, res) => {
+  const response = new CustomResponse(res);
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) return response.error(404, "User not found");
+
+    const userProfile = {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+      firstName: user.fName,
+      lastName: user.lName,
+    };
+
+    return response.success(200, "Success", { user: userProfile });
+  } catch (err) {
+    return response.error(500, "Something went wrong", { err });
   }
 };

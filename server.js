@@ -1,51 +1,57 @@
 import express from "express";
 import cors from "cors";
+import fs from "fs";
+import https from "https";
 import cookieParser from "cookie-parser";
 import { DB } from "./database/mongodb.js";
-import { PORT } from "./config/env.js";
+import { PORT, FRONTEND, NODE_ENV, CERT_PATH, KEY_PATH } from "./config/env.js";
+
 import authRouter from "./routes/user.auth.route.js";
 import farmerRouter from "./routes/farmer.route.js";
 import adminRouter from "./routes/admin.route.js";
 import buyerRouter from "./routes/buyer.route.js";
 import logisticsRouter from "./routes/logistics.route.js";
-// import { CustomResponse } from "./utils/response.js";
 
 const app = express();
+
+// Trust proxy if behind reverse proxy (for cookies and HTTPS detection)
+app.set("trust proxy", 1);
+
 app.use(cookieParser());
-(app.use(
+app.use(
   cors({
-    origin: `http://localhost:${PORT}`,
-    credentials: false,
-    methods: ["GET", "POST", "PUT", "DELETE"],
-    allowedHeaders: ["contenty-Type", "Authorization"],
+    origin: FRONTEND,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    optionsSuccessStatus: 204,
   }),
-),
-  app.use(express.urlencoded({ extended: true })));
+);
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// app.use("/", (_, res) => {
-//   const response = new CustomResponse(res);
-//   return response.success(200, "All services running", {
-//     apiVersion: "1.0.0",
-//   });
-// });
-
-//Router to signup and signin
+// Routes
 app.use("/api/v1", authRouter);
-
-//Farmers path
 app.use("/api/v1", farmerRouter);
-
-//admin path
 app.use("/api/v1", adminRouter);
-
-//Buyer path
 app.use("/api/v1", buyerRouter);
-
-//Logistics path
 app.use("/api/v1", logisticsRouter);
 
-app.listen(PORT, () => {
-  DB();
-  console.log("Server is running on port: ", PORT);
-});
+// DB connection
+DB();
+
+// ====== SERVER START ====== //
+if (NODE_ENV === "development") {
+  // Local dev with self-signed HTTPS
+  const key = fs.readFileSync(KEY_PATH || "./cert/key.pem");
+  const cert = fs.readFileSync(CERT_PATH || "./cert/cert.pem");
+
+  https.createServer({ key, cert }, app).listen(PORT, () => {
+    console.log(`Dev server running with HTTPS on port ${PORT}`);
+  });
+} else {
+  // Production - assume HTTPS is handled by proxy or real cert
+  app.listen(PORT, () => {
+    console.log(`Production server running on port ${PORT}`);
+  });
+}
