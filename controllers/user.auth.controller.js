@@ -186,12 +186,24 @@ export const authDetails = async (req, res) => {
 
     if (!user) return response.error(404, "User not found");
 
+    let status = null;
+
+    if (user.role === "farmer") {
+      const farmer = await Farmer.findOne({ userId: user._id });
+      if (!farmer) {
+        throw new Error("Farmer profile not found");
+        return;
+      }
+      status = farmer.status;
+    }
+
     const userProfile = {
       id: user._id,
       email: user.email,
       role: user.role,
       firstName: user.fName,
       lastName: user.lName,
+      ...(status !== null && { status: status }),
     };
 
     return response.success(200, "Success", { user: userProfile });
