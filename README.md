@@ -1,5 +1,19 @@
 # AgriPoint
 
+## Installation
+
+Run
+
+```sh
+npm install
+```
+
+Then:
+
+```sh
+npm run generate-cert
+```
+
 `{{BASE_URL}}/api`
 
 ## User Authentication
@@ -26,7 +40,7 @@ Registers Farmers details and initiate verification
 - POST: `/farmers`
   ```js
   {
-    status: "pending" |"verified" | "rejected";
+    status: "pending" | "verified" | "rejected";
   }
   ```
 
