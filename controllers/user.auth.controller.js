@@ -9,6 +9,7 @@ import cloudinary from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
 import Farmer from "../models/farmer.model.js";
+import Logistics from "../models/logistics.model.js";
 
 const signupSchema = Joi.object({
   fName: Joi.string().required().min(3),
@@ -188,13 +189,39 @@ export const authDetails = async (req, res) => {
 
     let status = null;
 
-    if (user.role === "farmer") {
-      const farmer = await Farmer.findOne({ userId: user._id });
-      if (!farmer) {
-        throw new Error("Farmer profile not found");
-        return;
+    // if (user.role === "farmer") {
+    //   const farmer = await Farmer.findOne({ userId: user._id });
+    //   if (!farmer) {
+    //     throw new Error("Farmer profile not found");
+    //     return;
+    //   }
+    //   status = farmer.status;
+    // }
+
+    // using switch statement
+    switch (user.role) {
+      case "farmer": {
+        const farmer = await Farmer.findOne({ userId: user._id });
+        if (!farmer) {
+          throw new Error("Farmer profile not found");
+        }
+        status = farmer.status;
+        break;
       }
-      status = farmer.status;
+      case "buyer": {
+        status = "verified";
+        break;
+      }
+      case "logistics": {
+        const logistics = await Logistics.findOne({ userId: user._id });
+        if (!logistics) {
+          throw new Error("Logistic Profile not found");
+        }
+        status = logistics.verificationStatus;
+        break;
+      }
+      default:
+        status = null;
     }
 
     const userProfile = {
@@ -208,6 +235,7 @@ export const authDetails = async (req, res) => {
 
     return response.success(200, "Success", { user: userProfile });
   } catch (err) {
+    console.log(err);
     return response.error(500, "Something went wrong", { err });
   }
 };
