@@ -20,8 +20,8 @@ const farmerSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["pending", "verified", "rejected"],
-      default: "pending",
+      enum: ["new", "pending", "verified", "rejected"],
+      default: "new",
     },
     verification_docs: [{ type: String }], // URLs to Cloudinary images
   },

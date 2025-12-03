@@ -43,6 +43,11 @@ const LogisticsSchema = new mongoose.Schema(
 
     // 5. Trust & Status
     isVerified: { type: Boolean, default: false },
+    verificationStatus: {
+      type: String,
+      enum: ["new", "pending", "verified", "rejected"],
+      default: "new",
+    },
     availabilityStatus: {
       type: String,
       enum: ["available", "busy", "offline"],

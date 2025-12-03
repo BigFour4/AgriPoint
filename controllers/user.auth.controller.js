@@ -4,11 +4,12 @@ import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import Joi from "joi";
-import { JWT_SECRET, JWT_EXPIRES_IN } from "../config/env.js";
+import { JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV } from "../config/env.js";
 import cloudinary from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
 import Farmer from "../models/farmer.model.js";
+import Logistics from "../models/logistics.model.js";
 
 const signupSchema = Joi.object({
   fName: Joi.string().required().min(3),
@@ -93,7 +94,7 @@ export const signup = async (req, res) => {
     const roleModels = {
       buyer: Buyer,
       farmer: Farmer,
-      // logistics: Logistics,
+      logistics: Logistics,
     };
 
     const ModelToCreate = roleModels[role];
@@ -159,17 +160,82 @@ export const signin = async (req, res) => {
     }
 
     // Generate token
-    const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, {
+    const token = jwt.sign({ id: user._id }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
 
-    // Send success response
-    return response.success(200, "Signin successful", {
-      id: user._id,
-      role: user.role,
-      token,
+    // set cookie
+    res.cookie("token", token, {
+      maxAge: 60 * 60 * 1000, // 1 hour (in ms)
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      path: "/",
     });
+
+    // Send success response
+    return response.success(200, "Signin successful");
   } catch (error) {
     return response.error(500, "Something went wrong", error.message);
+  }
+};
+
+export const authDetails = async (req, res) => {
+  const response = new CustomResponse(res);
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) return response.error(404, "User not found");
+
+    let status = null;
+
+    // if (user.role === "farmer") {
+    //   const farmer = await Farmer.findOne({ userId: user._id });
+    //   if (!farmer) {
+    //     throw new Error("Farmer profile not found");
+    //     return;
+    //   }
+    //   status = farmer.status;
+    // }
+
+    // using switch statement
+    switch (user.role) {
+      case "farmer": {
+        const farmer = await Farmer.findOne({ userId: user._id });
+        if (!farmer) {
+          throw new Error("Farmer profile not found");
+        }
+        status = farmer.status;
+        break;
+      }
+      case "buyer": {
+        status = "verified";
+        break;
+      }
+      case "logistics": {
+        const logistics = await Logistics.findOne({ userId: user._id });
+        if (!logistics) {
+          throw new Error("Logistic Profile not found");
+        }
+        status = logistics.verificationStatus;
+        break;
+      }
+      default:
+        status = null;
+    }
+
+    const userProfile = {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+      firstName: user.fName,
+      lastName: user.lName,
+      ...(status !== null && { status: status }),
+    };
+
+    return response.success(200, "Success", { user: userProfile });
+  } catch (err) {
+    console.log(err);
+    return response.error(500, "Something went wrong", { err });
   }
 };
