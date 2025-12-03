@@ -189,15 +189,6 @@ export const authDetails = async (req, res) => {
 
     let status = null;
 
-    // if (user.role === "farmer") {
-    //   const farmer = await Farmer.findOne({ userId: user._id });
-    //   if (!farmer) {
-    //     throw new Error("Farmer profile not found");
-    //     return;
-    //   }
-    //   status = farmer.status;
-    // }
-
     // using switch statement
     switch (user.role) {
       case "farmer": {

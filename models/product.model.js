@@ -1,0 +1,55 @@
+const mongoose = require("mongoose");
+
+const ProductSchema = new mongoose.Schema(
+  {
+    farmer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    name: { type: String, required: true },
+    description: { type: String, required: true }, // required for quality control
+    category: {
+      type: String,
+      enum: ["Tubers", "Vegetables", "Grains", "Fruits", "Livestock", "Oils"],
+      required: true,
+    },
+
+    images: {
+      type: [String],
+      validate: {
+        validator: function (v) {
+          return v && v.length > 0;
+        },
+        message: "You must upload at least one image of your produce.",
+      },
+    },
+
+    price: { type: Number, required: true },
+    unit: { type: String, required: true },
+
+    quantity: { type: Number, required: true, min: 0 },
+    status: {
+      type: String,
+      enum: ["In Stock", "Low Stock", "Out of Stock"],
+      default: "In Stock",
+    },
+
+    isActive: { type: Boolean, default: true },
+  },
+  { timestamps: true },
+);
+
+// pre-save hook to auto-update status based on quantity
+ProductSchema.pre("save", function (next) {
+  if (this.quantity === 0) {
+    this.status = "Out of Stock";
+  } else if (this.quantity < 10) {
+    this.status = "Low Stock";
+  } else {
+    this.status = "In Stock";
+  }
+  next();
+});
+
+module.exports = mongoose.model("Product", ProductSchema);
