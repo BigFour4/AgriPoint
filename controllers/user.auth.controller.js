@@ -94,7 +94,7 @@ export const signup = async (req, res) => {
     const roleModels = {
       buyer: Buyer,
       farmer: Farmer,
-      // logistics: Logistics,
+      logistics: Logistics,
     };
 
     const ModelToCreate = roleModels[role];

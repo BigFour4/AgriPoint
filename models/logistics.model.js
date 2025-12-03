@@ -46,6 +46,7 @@ const LogisticsSchema = new mongoose.Schema(
     verificationStatus: {
       type: String,
       enum: ["new", "pending", "verified", "rejected"],
+      default: "new",
     },
     availabilityStatus: {
       type: String,
