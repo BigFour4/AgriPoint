@@ -5,7 +5,7 @@ import User from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import Joi from "joi";
 import { JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV } from "../config/env.js";
-import cloudinary from "../config/cloudinary.js";
+import { cloudinary } from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
 import Farmer from "../models/farmer.model.js";
@@ -160,7 +160,7 @@ export const signin = async (req, res) => {
     }
 
     // Generate token
-    const token = jwt.sign({ id: user._id }, JWT_SECRET, {
+    const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
 
@@ -188,15 +188,6 @@ export const authDetails = async (req, res) => {
     if (!user) return response.error(404, "User not found");
 
     let status = null;
-
-    // if (user.role === "farmer") {
-    //   const farmer = await Farmer.findOne({ userId: user._id });
-    //   if (!farmer) {
-    //     throw new Error("Farmer profile not found");
-    //     return;
-    //   }
-    //   status = farmer.status;
-    // }
 
     // using switch statement
     switch (user.role) {

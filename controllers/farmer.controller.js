@@ -1,15 +1,17 @@
 import Farmer from "../models/farmer.model.js";
-import cloudinary from "../config/cloudinary.js";
+import { cloudinary } from "../config/cloudinary.js";
 
 // POST /farmers — register farmer business
 export const registerFarmer = async (req, res) => {
   try {
-    const { farmname, address} = req.body;
+    const { farmname, address } = req.body;
 
     // Optional: check if user already has a farmer profile
     const existing = await Farmer.findOne({ user_id: req.user.id });
-    if (existing) return res.status(400).json({ 
-        message: "Farmer profile already exists" });
+    if (existing)
+      return res.status(400).json({
+        message: "Farmer profile already exists",
+      });
 
     let verification_docs = [];
     if (req.files && req.files.length > 0) {
@@ -32,8 +34,9 @@ export const registerFarmer = async (req, res) => {
       message: "Farmer registration submitted for verification",
       farmer,
     });
-
   } catch (error) {
-    res.status(500).json({ message: "Something went wrong", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Something went wrong", error: error.message });
   }
 };
