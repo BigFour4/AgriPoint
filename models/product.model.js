@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const ProductSchema = new mongoose.Schema(
   {
@@ -24,6 +24,10 @@ const ProductSchema = new mongoose.Schema(
         message: "You must upload at least one image of your produce.",
       },
     },
+    views: {
+      type: Number,
+      default: 0,
+    },
 
     price: { type: Number, required: true },
     unit: { type: String, required: true },
@@ -41,7 +45,7 @@ const ProductSchema = new mongoose.Schema(
 );
 
 // pre-save hook to auto-update status based on quantity
-ProductSchema.pre("save", function (next) {
+ProductSchema.pre("save", function () {
   if (this.quantity === 0) {
     this.status = "Out of Stock";
   } else if (this.quantity < 10) {
@@ -49,7 +53,18 @@ ProductSchema.pre("save", function (next) {
   } else {
     this.status = "In Stock";
   }
-  next();
 });
 
-module.exports = mongoose.model("Product", ProductSchema);
+// 1. Index for fast category filtering and sorting by date
+ProductSchema.index({ category: 1, createdAt: -1 });
+
+// 2. Index for price filtering
+ProductSchema.index({ price: 1 });
+
+// 3. Index for search (Optional, but faster than Regex for huge dbs)
+// ProductSchema.index(
+//   { name: "text", tags: "text", description: "text" },
+//   { weights: { name: 5, tags: 3, description: 1 } },
+// );
+const Product = mongoose.model("Product", ProductSchema);
+export { Product };

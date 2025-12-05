@@ -1,5 +1,5 @@
 import Farmer from "../models/farmer.model.js";
-import cloudinary from "../config/cloudinary.js";
+import { cloudinary } from "../config/cloudinary.js";
 
 // POST /farmers — register farmer business
 export const registerFarmer = async (req, res) => {

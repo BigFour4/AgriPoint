@@ -5,7 +5,7 @@ import User from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import Joi from "joi";
 import { JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV } from "../config/env.js";
-import cloudinary from "../config/cloudinary.js";
+import { cloudinary } from "../config/cloudinary.js";
 import { CustomResponse } from "../utils/response.js";
 import Buyer from "../models/buyer.model.js";
 import Farmer from "../models/farmer.model.js";

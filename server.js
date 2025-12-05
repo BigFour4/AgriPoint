@@ -11,6 +11,7 @@ import farmerRouter from "./routes/farmer.route.js";
 import adminRouter from "./routes/admin.route.js";
 import buyerRouter from "./routes/buyer.route.js";
 import logisticsRouter from "./routes/logistics.route.js";
+import productsRouter from "./routes/products.route.js";
 
 const app = express();
 
@@ -36,6 +37,7 @@ app.use("/api/v1", farmerRouter);
 app.use("/api/v1", adminRouter);
 app.use("/api/v1", buyerRouter);
 app.use("/api/v1", logisticsRouter);
+app.use("/api/v1", productsRouter);
 
 // DB connection
 DB();

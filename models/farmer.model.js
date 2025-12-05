@@ -8,7 +8,7 @@ const farmerSchema = new mongoose.Schema(
       required: true,
     },
 
-    farmname: {
+    farmName: {
       type: String,
       required: false,
     },
