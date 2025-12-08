@@ -1,17 +1,21 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const OrderSchema = new mongoose.Schema(
   {
+    checkoutGroupId: { type: String, required: true, index: true },
+
     // Participants
     buyer: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Buyer",
       required: true,
+      index: true,
     },
     farmer: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Farmer",
       required: true,
+      index: true,
     },
     driver: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // Assigned later
 
@@ -19,19 +23,22 @@ const OrderSchema = new mongoose.Schema(
     items: [
       {
         product: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
-        name: String, // Snapshot (in case product name changes later)
-        price: Number, // Snapshot (in case price changes later)
-        quantity: Number,
+        name: { type: String, required: true }, // Snapshot (in case product name changes later)
+        price: { type: Number, required: true }, // Snapshot (in case price changes later)
+        quantity: { type: Number, required: true },
         unit: String,
         image: String,
       },
     ],
 
     // Financials
-    subtotal: Number, // (Items * Price)
-    deliveryFee: Number, // Flat rate or calculated distance
-    totalAmount: Number, // (Subtotal + Delivery)
-    agriPointCommission: Number, // Calculated on backend (e.g. 5%)
+    subtotal: { type: Number, required: true }, // (Items * Price)
+    deliveryFee: { type: Number, required: true }, // Flat rate or calculated distance
+    totalAmount: { type: Number, required: true }, // (Subtotal + Delivery)
+    // agriPointCommission: Number, // Calculated on backend (e.g. 5%)
+
+    platformFee: { type: Number, default: 0 },
+    farmerPayout: { type: Number, default: 0 },
 
     // Payment
     paymentStatus: {
@@ -39,7 +46,7 @@ const OrderSchema = new mongoose.Schema(
       enum: ["Pending", "Paid", "Failed"],
       default: "Pending",
     },
-    paymentRef: String, // Paystack/Flutterwave Ref
+    paymentRef: { type: String, required: true }, // Paystack/Flutterwave Ref
 
     // Fulfillment Status
     status: {
@@ -51,9 +58,13 @@ const OrderSchema = new mongoose.Schema(
         "Out for Delivery", // Driver picked up
         "Delivered", // Buyer received
         "Cancelled", // Refund needed
+        "Returned",
       ],
       default: "Pending",
+      index: true,
     },
+
+    deliveryCode: { type: String },
 
     // Logistics Data
     deliveryAddress: {
@@ -61,16 +72,19 @@ const OrderSchema = new mongoose.Schema(
       phone: String,
       address: String,
       city: String,
-      coordinates: {
-        // CRITICAL for Map Navigation
-        lat: Number,
-        lng: Number,
+      location: {
+        type: { type: String, default: "Point" },
+        coordinates: { type: [Number], index: "2dsphere" },
       },
     },
+
     pickupAddress: {
       // Copied from Farmer's profile at time of order
       address: String,
-      coordinates: { lat: Number, lng: Number },
+      location: {
+        type: { type: String, default: "Point" },
+        coordinates: { type: [Number] },
+      },
     },
 
     // Audit Trail
@@ -85,4 +99,9 @@ const OrderSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-module.exports = mongoose.model("Order", OrderSchema);
+// Indexes for common queries
+OrderSchema.index({ createdAt: -1 }); // Sort by newest
+OrderSchema.index({ "deliveryAddress.location": "2dsphere" }); // For geospatial queries
+
+const Order = mongoose.model("Order", OrderSchema);
+export default Order;

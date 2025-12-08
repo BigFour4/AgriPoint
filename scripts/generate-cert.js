@@ -2,7 +2,6 @@
 import fs from "fs";
 import { execSync } from "child_process";
 import path from "path";
-import os from "os";
 
 const certDir = path.join(process.cwd(), "cert");
 

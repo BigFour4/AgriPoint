@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const CartItemSchema = new mongoose.Schema(
   {
@@ -12,11 +12,6 @@ const CartItemSchema = new mongoose.Schema(
       required: true,
       min: 1,
       default: 1,
-    },
-    farmer: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
     },
   },
   { _id: false },
@@ -38,4 +33,5 @@ const CartSchema = new mongoose.Schema(
 // If a user doesn't touch their cart for 30 days, MongoDB will auto-delete it to save space. (TTL Index)
 CartSchema.index({ updatedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
-module.exports = mongoose.model("Cart", CartSchema);
+const Cart = mongoose.model("Cart", CartSchema);
+export default Cart;
