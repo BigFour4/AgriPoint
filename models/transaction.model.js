@@ -1,41 +1,29 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
-const TransactionSchema = new mongoose.Schema(
-  {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-
-    type: {
-      type: String,
-      enum: ["Credit", "Debit"], // Credit = Money In, Debit = Money Out
-      required: true,
-    },
-
-    amount: { type: Number, required: true },
-
-    category: {
-      type: String,
-      enum: [
-        "Order Payment",
-        "Payout",
-        "Refund",
-        "Logistics Earning",
-        "Sale Earning",
-      ],
-    },
-
-    description: { type: String }, // e.g. "Payout to GTBank"
-    reference: { type: String }, // External Ref (Paystack) or Internal Order ID
-
-    status: {
-      type: String,
-      enum: ["Pending", "Successful", "Failed"],
-      default: "Pending",
-    },
-
-    // Balance Snapshot (Optional, but good for quick math)
-    balanceAfter: Number,
+const TransactionSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  cartId: { type: mongoose.Schema.Types.ObjectId, ref: "Cart" },
+  amount: Number,
+  reference: String, // Paystack Ref
+  status: {
+    type: String,
+    enum: ["PENDING", "SUCCESS", "FAILED"],
+    default: "PENDING",
   },
-  { timestamps: true },
-);
 
-module.exports = mongoose.model("Transaction", TransactionSchema);
+  // SAVE THE ADDRESS HERE
+  deliveryAddress: {
+    address: String,
+    city: String,
+    phone: String,
+    location: {
+      type: { type: String, default: "Point" },
+      coordinates: [Number],
+    },
+  },
+  createdAt: { type: Date, default: Date.now, expires: 3600 }, // Auto-delete after 1 hour if not paid
+});
+
+const Transaction = mongoose.model("Transaction", TransactionSchema);
+
+export default Transaction;

@@ -1,11 +1,39 @@
 import axios from "axios";
-import crypto from "crypto";
+import Joi from "joi";
 import Cart from "../models/cart.model.js";
 import User from "../models/user.model.js";
+import Transaction from "../models/transaction.model.js";
 import { CustomResponse } from "../utils/response.js";
+import { calculateDistance, getDeliveryCost } from "../utils/pricing.js";
+
+const checkoutSchema = Joi.object({
+  deliveryAddress: Joi.object({
+    fullName: Joi.string()
+      .required()
+      .messages({ "any.required": "Full name is required" }),
+    phone: Joi.string()
+      .required()
+      .min(11)
+      .messages({ "any.required": "Phone number is required" }),
+    address: Joi.string().required(),
+    city: Joi.string().required(),
+    lat: Joi.number()
+      .required()
+      .messages({ "any.required": "Latitude is missing" }),
+    lng: Joi.number()
+      .required()
+      .messages({ "any.required": "Longitude is missing" }),
+  })
+    .required()
+    .messages({ "any.required": "Delivery address is missing" }),
+});
 
 export const initializePayment = async (req, res) => {
   const response = new CustomResponse(res);
+
+  // 1. Validation
+  const { error } = checkoutSchema.validate(req.body);
+  if (error) return response.error(400, error.details[0].message);
 
   const { id: userId } = req.user;
 
@@ -13,84 +41,113 @@ export const initializePayment = async (req, res) => {
     const { deliveryAddress } = req.body;
 
     const user = await User.findById(userId);
-    if (!user) {
-      return response.error(400, "User not found");
-    }
-
+    if (!user) return response.error(400, "User not found");
     const userEmail = user.email;
 
-    //  FETCH CART FROM DB
-    // We populate 'product' to get the REAL price and REAL stock level
-    const cart = await Cart.findOne({ user: userId }).populate("items.product");
+    // 2. FETCH CART (Crucial Change: Deep Populate Farmer Location)
+    // We need: Cart -> Items -> Product -> Farmer -> Location
+    const cart = await Cart.findOne({ user: userId }).populate({
+      path: "items.product",
+      populate: { path: "farmer", select: "location" }, // We need coordinates
+    });
 
-    if (!cart || cart.items.length === 0) {
+    if (!cart || cart.items.length === 0)
       return response.error(400, "Cart is empty");
-    }
 
-    //VALIDATION & CALCULATION LOOP
-    let calculatedTotal = 0;
-
-    // We create a summary list to send to Paystack metadata (optional but useful)
-    const metadataItems = [];
+    // 3. GROUP ITEMS BY FARMER (To calculate separate deliveries)
+    const farmerGroups = {};
+    let itemsTotal = 0;
 
     for (const item of cart.items) {
       const product = item.product;
 
-      // Check if product still exists
-      if (!product) {
-        return response.error(
-          404,
-          "One or more items in your cart no longer exist.",
-        );
+      // Basic Checks
+      if (!product) return response.error(404, "Item no longer exists");
+      if (!product.isActive)
+        return response.error(400, `${product.name} is unavailable`);
+      if (product.quantity < item.quantity)
+        return response.error(400, `Insufficient stock for ${product.name}`);
+
+      const farmerId = product.farmer._id.toString();
+
+      // Initialize Group
+      if (!farmerGroups[farmerId]) {
+        farmerGroups[farmerId] = {
+          farmerLocation: product.farmer.location,
+          subtotal: 0,
+        };
       }
 
-      // Check if active
-      if (!product.isActive) {
-        return response.error(400, `${product.name} is no longer available.`);
-      }
-
-      // Check Stock (Server Authority)
-      if (product.quantity < item.quantity) {
-        return response.error(
-          400,
-          `Insufficient stock for ${product.name}. Only ${product.quantity} left.`,
-        );
-      }
-
-      // Add to total (Use Server Price * Cart Quantity)
-      calculatedTotal += product.price * item.quantity;
-
-      metadataItems.push({
-        name: product.name,
-        qty: item.quantity,
-      });
+      // Add to Item Totals
+      const lineTotal = product.price * item.quantity;
+      farmerGroups[farmerId].subtotal += lineTotal;
+      itemsTotal += lineTotal;
     }
 
-    // ADD DELIVERY FEE
-    // Logic: If you have dynamic delivery fees based on distance, calculate it here using 'deliveryAddress'
-    const deliveryFee = 2500;
-    const grandTotal = calculatedTotal + deliveryFee;
+    // 4. CALCULATE DYNAMIC DELIVERY FEE
+    let totalDeliveryFee = 0;
 
-    // 4. INITIALIZE PAYSTACK
+    for (const farmerId in farmerGroups) {
+      const group = farmerGroups[farmerId];
+      let distance = 0;
+
+      // Check if farmer has location set
+      if (group.farmerLocation && group.farmerLocation.coordinates) {
+        // Mongo stores [Lng, Lat]
+        const farmerLng = group.farmerLocation.coordinates[0];
+        const farmerLat = group.farmerLocation.coordinates[1];
+
+        distance = calculateDistance(
+          deliveryAddress.lat,
+          deliveryAddress.lng, // Buyer
+          farmerLat,
+          farmerLng, // Farmer
+        );
+      }
+
+      // Get cost for this specific farmer's distance
+      const deliveryCost = getDeliveryCost(distance);
+
+      // Add to grand total delivery
+      totalDeliveryFee += deliveryCost;
+    }
+
+    // 5. CALCULATE GRAND TOTAL
+    // Optional: Add Service Fee (e.g. 1%)
+    // const serviceFee = Math.ceil(itemsTotal * 0.01);
+    const grandTotal = itemsTotal + totalDeliveryFee;
+
+    // 6. SAVE TRANSACTION (Pending State)
+    const reference = `AGRI_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+    await Transaction.create({
+      user: req.user.id,
+      cartId: cart._id,
+      amount: grandTotal,
+      reference,
+      deliveryAddress: {
+        ...deliveryAddress,
+        location: {
+          type: "Point",
+          coordinates: [deliveryAddress.lng, deliveryAddress.lat],
+        },
+      },
+      // Optional: Save breakdown so you can debug later
+      metadata: {
+        itemsTotal,
+        totalDeliveryFee,
+        distanceDebug: "Calculated based on live coords",
+      },
+    });
+
+    // 7. INITIALIZE PAYSTACK
     const paystackResponse = await axios.post(
       "https://api.paystack.co/transaction/initialize",
       {
         email: userEmail,
-        amount: grandTotal * 100, // Convert to Kobo
-        callback_url: `${process.env.BACKEND_URL}/api/v1/checkout/verify`,
-        metadata: {
-          cart_id: cart._id.toString(), // Store Cart ID to verify later
-          custom_fields: [
-            {
-              display_name: "Items",
-              value: metadataItems.map((i) => `${i.qty}x ${i.name}`).join(", "),
-            },
-            {
-              display_name: "Delivery Address",
-              value: deliveryAddress.address,
-            },
-          ],
-        },
+        amount: grandTotal * 100, // Kobo
+        callback_url: `${process.env.FRONTEND_URL}/checkout/verify`, // Redirects user back to Frontend
+        reference: reference,
       },
       {
         headers: {
@@ -100,12 +157,16 @@ export const initializePayment = async (req, res) => {
       },
     );
 
-    // SEND URL TO FRONTEND
+    // 8. RESPONSE
     return response.success(200, "Payment initialized", {
       authorization_url: paystackResponse.data.data.authorization_url,
       access_code: paystackResponse.data.data.access_code,
-      reference: paystackResponse.data.data.reference,
-      expectedTotal: grandTotal,
+      reference: reference,
+      breakdown: {
+        subtotal: itemsTotal,
+        deliveryFee: totalDeliveryFee,
+        total: grandTotal,
+      },
     });
   } catch (error) {
     console.error("Init Payment Error:", error);
@@ -115,151 +176,26 @@ export const initializePayment = async (req, res) => {
   }
 };
 
-export const verifyPaymentAndCreateOrder = async (req, res) => {
+export const checkPaymentStatus = async (req, res) => {
   const response = new CustomResponse(res);
-
-  // START TRANSACTION (Crucial for data integrity)
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
   try {
-    const { reference, deliveryAddress } = req.body;
-    const userId = req.user.id; // From Auth Middleware
+    const { reference } = req.params;
 
-    // 2. VERIFY PAYMENT (Talk to Paystack)
-    constverifyResponse = await axios.get(
-      `https://api.paystack.co/transaction/verify/${reference}`,
-      {
-        headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` },
-      },
-    );
+    // Check the Transaction table (the one the Webhook updates)
+    const transaction = await Transaction.findOne({ reference });
 
-    const paymentData = verifyResponse.data.data;
-    if (paymentData.status !== "success") {
-      await session.abortTransaction();
-      return response.error(400, "Payment verification failed.");
+    if (!transaction) {
+      return response.error(404, "Transaction not found");
     }
 
-    // 3. FETCH CART (The Source of Truth)
-    const cart = await Cart.findOne({ user: userId })
-      .populate("items.product")
-      .session(session);
-
-    if (!cart || cart.items.length === 0) {
-      await session.abortTransaction();
-      return response.error(400, "Cart is empty or already processed.");
+    if (transaction.status === "SUCCESS") {
+      return response.success(200, "Payment Successful", { status: "SUCCESS" });
+    } else if (transaction.status === "FAILED") {
+      return response.success(200, "Payment Failed", { status: "FAILED" });
+    } else {
+      return response.success(200, "Payment Processing", { status: "PENDING" });
     }
-
-    // 4. PREPARE SPLIT ORDERS
-    const checkoutGroupId = crypto.randomUUID();
-    const deliveryCode = Math.floor(1000 + Math.random() * 9000).toString();
-
-    const ordersByFarmer = {};
-    const bulkInventoryUpdates = [];
-
-    for (const item of cart.items) {
-      const product = item.product;
-
-      // Safety Check: Product might have been deleted while user was paying
-      if (!product) continue;
-
-      // Inventory Check (Double check to be safe)
-      if (product.quantity < item.quantity) {
-        await session.abortTransaction();
-        return response.error(
-          400,
-          `Stock issue: ${product.name} is insufficient.`,
-        );
-      }
-
-      // Prepare Inventory Update (Decrement)
-      bulkInventoryUpdates.push({
-        updateOne: {
-          filter: { _id: product._id },
-          update: { $inc: { quantity: -item.quantity } },
-        },
-      });
-
-      // Group by Farmer
-      const farmerId = product.farmer.toString();
-      if (!ordersByFarmer[farmerId]) {
-        ordersByFarmer[farmerId] = { items: [], subtotal: 0 };
-      }
-
-      ordersByFarmer[farmerId].items.push({
-        product: product._id,
-        name: product.name,
-        price: product.price, // Snapshot current price
-        quantity: item.quantity,
-        unit: product.unit,
-        image: product.images[0],
-      });
-
-      ordersByFarmer[farmerId].subtotal += product.price * item.quantity;
-    }
-
-    // 5. CREATE ORDER DOCUMENTS
-    const orderPromises = Object.keys(ordersByFarmer).map(async (farmerId) => {
-      const farmerData = ordersByFarmer[farmerId];
-      const deliveryFee = 1000; // Logic for calculating delivery per sub-order
-      const totalAmount = farmerData.subtotal + deliveryFee;
-
-      // Note: We use Order.create with [array] to pass { session }
-      return Order.create(
-        [
-          {
-            checkoutGroupId,
-            buyer: userId,
-            farmer: farmerId,
-            items: farmerData.items,
-            subtotal: farmerData.subtotal,
-            deliveryFee,
-            totalAmount,
-            paymentStatus: "Paid",
-            paymentRef: reference,
-            status: "Pending",
-            deliveryCode,
-            // Ensure you convert lat/lng to GeoJSON Point
-            deliveryAddress: {
-              ...deliveryAddress,
-              location: {
-                type: "Point",
-                coordinates: [deliveryAddress.lng, deliveryAddress.lat],
-              },
-            },
-          },
-        ],
-        { session },
-      );
-    });
-
-    await Promise.all(orderPromises);
-
-    // 6. EXECUTE INVENTORY UPDATES
-    if (bulkInventoryUpdates.length > 0) {
-      await Product.bulkWrite(bulkInventoryUpdates, { session });
-    }
-
-    // 7. EMPTY THE CART (The most important part!)
-    // We clear the items array but keep the cart document
-    cart.items = [];
-    await cart.save({ session });
-
-    // 8. COMMIT EVERYTHING
-    await session.commitTransaction();
-    session.endSession();
-
-    return response.success(201, "Order placed successfully", {
-      checkoutGroupId,
-    });
   } catch (error) {
-    // ROLLBACK IF ANY ERROR
-    await session.abortTransaction();
-    session.endSession();
-
-    console.error("Verify Order Error:", error);
-    return response.error(500, "Order processing failed", {
-      error: error.message,
-    });
+    return response.error(500, "Error checking status");
   }
 };

@@ -37,7 +37,7 @@ const OrderSchema = new mongoose.Schema(
     totalAmount: { type: Number, required: true }, // (Subtotal + Delivery)
     // agriPointCommission: Number, // Calculated on backend (e.g. 5%)
 
-    platformFee: { typoe: Number, default: 0 },
+    platformFee: { type: Number, default: 0 },
     farmerPayout: { type: Number, default: 0 },
 
     // Payment
