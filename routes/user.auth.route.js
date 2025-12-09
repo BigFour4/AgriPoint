@@ -20,7 +20,7 @@ authRouter.post("/auth/signup", upload.single("avatar"), signup);
 authRouter.post("/auth/login", signin);
 authRouter.get("/auth/me", verifyToken, authDetails);
 
-authRouter.post("/logout", (_, res) => {
+authRouter.get("/logout", (_, res) => {
   const response = new CustomResponse(res);
   res.cookie("token", "", {
     httpOnly: true,
