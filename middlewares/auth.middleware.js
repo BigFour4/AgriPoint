@@ -4,9 +4,19 @@ import { CustomResponse } from "../utils/response.js";
 
 export const verifyToken = (req, res, next) => {
   const response = new CustomResponse(res);
+
+  console.log("--- AUTH DEBUG ---");
+  console.log("1. Origin:", req.headers.origin);
+  console.log("2. Cookies Object:", req.cookies);
+  console.log("3. Raw Cookie Header:", req.headers.cookie);
+  console.log("------------------");
+
   const token = req.cookies.token;
 
-  if (!token) return response.error(401, "No token provided");
+  if (!token) {
+    console.log("No token found in cookies");
+    return response.error(401, "No token provided");
+  }
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
