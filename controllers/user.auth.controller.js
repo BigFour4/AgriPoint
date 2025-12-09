@@ -32,14 +32,12 @@ export const signup = async (req, res) => {
   const session = await mongoose.startSession();
 
   try {
-    // 1. Validation
     const { error, value } = signupSchema.validate(req.body);
-    if (error) return response.error(400, error.details[0].message, null);
+    if (error) return response.error(400, error.details[0].message);
 
     const { fName, lName, middlename, email, phone, nin, password, role } =
       value;
 
-    // 2. Check Existence (Concurrent)
     const [existingEmail, existingNin, existingPhone] = await Promise.all([
       User.findOne({ email }),
       User.findOne({ nin }),
@@ -47,36 +45,22 @@ export const signup = async (req, res) => {
     ]);
 
     if (existingEmail)
-      return response.error(400, "User with this email already exists", null);
+      return response.error(400, "User with this email already exists");
     if (existingNin)
-      return response.error(400, "User with this NIN already exists", null);
+      return response.error(400, "User with this NIN already exists");
     if (existingPhone)
-      return response.error(
-        400,
-        "User with this Phone Number already exists",
-        null,
-      );
+      return response.error(400, "User with this Phone Number already exists");
 
-    // 3. Prepare Data (Hash & Upload)
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    let avatar = null;
-    if (req.file) {
-      // Note: Error handling for cloudinary should be here
-      const upload = await cloudinary.uploader.upload(req.file.path, {
-        folder: `agrilink/${role}s`,
-      });
-      avatar = { url: upload.secure_url, public_id: upload.public_id };
-    }
-
-    // 4. Transaction Start
     session.startTransaction();
 
+    // Create Base User
     const [newUser] = await User.create(
       [
         {
-          fName, // Ensure your User model uses 'fName', or map it: firstname: fName
+          fName,
           lName,
           middlename,
           email,
@@ -84,13 +68,11 @@ export const signup = async (req, res) => {
           nin,
           password: hashedPassword,
           role,
-          avatar,
         },
       ],
       { session },
     );
 
-    // 5. Dynamic Profile Creation Strategy
     const roleModels = {
       buyer: Buyer,
       farmer: Farmer,
@@ -102,32 +84,24 @@ export const signup = async (req, res) => {
       await ModelToCreate.create([{ userId: newUser._id }], { session });
     }
 
+    // Commit Transaction
     await session.commitTransaction();
 
-    // 6. Generate Token
-    const token = jwt.sign(
-      { id: newUser._id, role: newUser.role },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN },
-    );
-
-    return res.status(201).json({
-      message: "Signup successful",
+    return response.success(201, "Signup successful", {
       user: {
         id: newUser._id,
-        fName: newUser.fName, // Fixed from firstname
-        lName: newUser.lName, // Fixed from lastname
+        fName: newUser.fName,
+        lName: newUser.lName,
         email: newUser.email,
         role: newUser.role,
-        avatar: newUser.avatar?.url || null,
       },
-      token,
     });
   } catch (error) {
+    // Rollback if anything fails
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
-    console.error("Signup Error:", error);
+    console.error("Signup Error:", error.message);
     return response.error(500, "Something went wrong", error.message);
   } finally {
     session.endSession();
