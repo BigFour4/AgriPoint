@@ -27,3 +27,14 @@ export const isBuyer = (req, res, next) => {
   }
   next();
 };
+
+// Logistic Middleware
+
+export const isDriver = (req, res, next) => {
+  const response = new CustomResponse(res);
+  if (req.user?.role !== "logistics") {
+    return response.error(401, "Access restricted to drivers only");
+  }
+  next();
+};
+

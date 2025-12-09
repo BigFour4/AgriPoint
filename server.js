@@ -15,6 +15,7 @@ import productsRouter from "./routes/products.route.js";
 import orderRouter from "./routes/order.route.js";
 import cartRouter from "./routes/cart.route.js";
 import webhookRoutes from "./routes/webhook.routes.js";
+import deliveryRouter from "./routes/delivery.route.js";
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use("/api/v1", productsRouter);
 app.use("/api/v1", orderRouter);
 app.use("/api/v1", cartRouter);
 app.use("/api/v1", webhookRoutes);
+app.use("/api/v1", deliveryRouter)
 
 // DB connection
 DB();
@@ -59,7 +61,7 @@ if (NODE_ENV === "development") {
   });
 } else {
   // Production - assume HTTPS is handled by proxy or real cert
-  app.listen(PORT, () => {
+  app.listen(PORT, ()=> {  
     console.log(`Production server running on port ${PORT}`);
   });
 }
