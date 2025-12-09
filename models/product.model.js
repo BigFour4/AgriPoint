@@ -4,7 +4,7 @@ const ProductSchema = new mongoose.Schema(
   {
     farmer: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Farmer",
       required: true,
     },
     name: { type: String, required: true },

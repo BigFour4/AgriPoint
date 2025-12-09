@@ -17,7 +17,7 @@ const OrderSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
-    driver: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // Assigned later
+    driver: { type: mongoose.Schema.Types.ObjectId, ref: "Logistics" }, // Assigned later
 
     // Order Details
     items: [

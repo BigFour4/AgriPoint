@@ -6,19 +6,18 @@ const farmerSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true, // One user = One farmer profile
     },
 
     farmName: {
       type: String,
-      required: true, // Should probably be required for a verified farmer
+      // required: true, // Should probably be required for a verified farmer
       index: true,
     },
 
     // Text address for display (e.g., "123 Yam Road, Ekiti")
     address: {
       type: String,
-      required: true,
+      // required: true,
     },
 
     // === CRITICAL FOR DELIVERY CALCULATION ===
@@ -27,7 +26,7 @@ const farmerSchema = new mongoose.Schema(
       type: {
         type: String,
         enum: ["Point"],
-        default: "Point",
+        // default: "Point",
       },
       coordinates: {
         type: [Number], // Format: [longitude, latitude]
@@ -41,7 +40,19 @@ const farmerSchema = new mongoose.Schema(
       default: "new",
     },
 
-    verification_docs: [{ type: String }],
+    verification_docs: [
+      {
+        type: {
+          type: String,
+          enum: ["id_card", "farm_proof"], // Optional: restrict to specific types
+          required: true,
+        },
+        url: {
+          type: String,
+          required: true,
+        },
+      },
+    ],
 
     // === FINANCIALS (For Payouts) ===
     // You need to know where to send their money
