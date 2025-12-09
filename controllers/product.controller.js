@@ -53,7 +53,7 @@ export const createProduct = async (req, res) => {
     ].filter(Boolean);
 
     const newProduct = await Product.create({
-      farmer: req.user.id,
+      farmer: currentUser._id,
       name,
       description,
       category,

@@ -40,7 +40,19 @@ const farmerSchema = new mongoose.Schema(
       default: "new",
     },
 
-    verification_docs: [{ type: String }],
+    verification_docs: [
+      {
+        type: {
+          type: String,
+          enum: ["id_card", "farm_proof"], // Optional: restrict to specific types
+          required: true,
+        },
+        url: {
+          type: String,
+          required: true,
+        },
+      },
+    ],
 
     // === FINANCIALS (For Payouts) ===
     // You need to know where to send their money

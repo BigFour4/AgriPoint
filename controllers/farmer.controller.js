@@ -4,11 +4,11 @@ import { CustomResponse } from "../utils/response.js";
 import Joi from "joi";
 
 // 1. Strict Validation Schema
-const farmerRegisterSchema = Joi.object({
+const farmerOnboardSchema = Joi.object({
   farmName: Joi.string().required().min(3).messages({
     "string.min": "Farm name must be at least 3 characters",
   }),
-  address: Joi.string().required(),
+  farmAddress: Joi.string().required(),
   // Ensure coordinates are numbers
   lat: Joi.number()
     .required()
@@ -16,66 +16,72 @@ const farmerRegisterSchema = Joi.object({
   lng: Joi.number()
     .required()
     .messages({ "any.required": "Longitude is required" }),
-});
+}).options({ stripUnknown: true });
 
-export const registerFarmer = async (req, res) => {
+export const onboardFarmer = async (req, res) => {
   const response = new CustomResponse(res);
 
   try {
-    // A. Validate Inputs
-    const { error } = farmerRegisterSchema.validate(req.body);
+    const { error } = farmerOnboardSchema.validate(req.body);
     if (error) {
       throw { status: 400, message: error.details[0].message };
     }
 
-    // B. Check for Existing Profile (One User = One Farm)
-    const existing = await Farmer.findOne({ userId: req.user.id });
-    if (existing) {
-      throw { status: 400, message: "You already have a farmer profile." };
+    if (!req.files || !req.files["idCard"] || !req.files["farmProof"]) {
+      throw {
+        status: 400,
+        message: "Both Government ID and Proof of Farm Ownership are required.",
+      };
     }
 
-    const { farmName, address, lat, lng } = req.body;
+    // Extract data
+    const { farmName, farmAddress, lng, lat } = req.body;
 
-    // C. Handle Images (Multer has already uploaded them)
-    // We check req.files to see if any documents were uploaded
-    let verificationDocs = [];
-    if (req.files && req.files.length > 0) {
-      verificationDocs = req.files.map((file) => file.path || file.secure_url);
-    }
+    // Get secure URLs from Cloudinary
+    const idCardUrl =
+      req.files["idCard"][0].path || req.files["idCard"][0].secure_url;
+    const farmProofUrl =
+      req.files["farmProof"][0].path || req.files["farmProof"][0].secure_url;
 
-    // D. Create the Farmer Profile
-    const newFarmer = await Farmer.create({
-      userId: req.user.id,
-      farmName,
-      address,
-      // Create GeoJSON Point [Longitude, Latitude]
-      location: {
-        type: "Point",
-        coordinates: [Number(lng), Number(lat)],
+    const updatedFarmer = await Farmer.findOneAndUpdate(
+      { userId: req.user.id },
+      {
+        $set: {
+          farmName,
+          address: farmAddress,
+          location: {
+            type: "Point",
+            coordinates: [Number(lng), Number(lat)], // GeoJSON [Lng, Lat]
+          },
+          verification_docs: [
+            { type: "id_card", url: idCardUrl },
+            { type: "farm_proof", url: farmProofUrl },
+          ],
+          status: "pending", // Move status to pending verification
+        },
       },
-      verification_docs: verificationDocs,
-      status: "pending", // Default to pending until admin approves
-    });
+      { new: true, upsert: true }, // Return the updated doc, create if missing
+    );
 
     return response.success(
-      201,
-      "Registration submitted successfully.",
-      newFarmer,
+      200,
+      "Onboarding documents submitted successfully.",
+      updatedFarmer,
     );
   } catch (error) {
-    console.error("Farmer Register Error:", error);
+    console.error("Farmer Onboard Error:", error.message);
 
-    // If validation failed or DB crashed, delete the images Multer just uploaded.
-    if (req.files && req.files.length > 0) {
-      const deletePromises = req.files.map((file) =>
-        // 'filename' holds the Cloudinary Public ID in multer-storage-cloudinary
+    // === ROLLBACK ===
+    if (req.files) {
+      const uploadedFiles = Object.values(req.files).flat();
+      const deletePromises = uploadedFiles.map((file) =>
         cloudinary.uploader.destroy(file.filename),
       );
       await Promise.all(deletePromises);
     }
 
     const statusCode = error.status || 500;
-    const message = error.message || "Registration failed";
+    const message = error.message || "Onboarding failed";
 
     return response.error(
       statusCode,

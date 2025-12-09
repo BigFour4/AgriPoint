@@ -1,17 +1,18 @@
 import Router from "express";
-import { registerFarmer } from "../controllers/farmer.controller.js";
+import { onboardFarmer } from "../controllers/farmer.controller.js";
 import { getMyInventory } from "../controllers/product.controller.js";
 import { verifyToken } from "../middlewares/auth.middleware.js";
-import multer from "multer";
-
-const upload = multer({ dest: "uploads/" });
+import { upload } from "../config/cloudinary.js";
 
 const farmerRouter = Router();
 farmerRouter.post(
   "/farmer/onboard",
   verifyToken,
-  upload.array("verification_docs", 5),
-  registerFarmer,
+  upload.fields([
+    { name: "idCard", maxCount: 1 },
+    { name: "farmProof", maxCount: 1 },
+  ]),
+  onboardFarmer,
 );
 
 farmerRouter.get("/farmer/products", verifyToken, getMyInventory);
