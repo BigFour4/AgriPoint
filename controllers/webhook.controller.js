@@ -4,6 +4,7 @@ import Transaction from "../models/transaction.model.js";
 import Cart from "../models/cart.model.js";
 import Order from "../models/order.model.js";
 import { Product } from "../models/product.model.js";
+import Buyer from "../models/buyer.model.js";
 import {
   calculateDistance,
   getDeliveryCost,
@@ -48,11 +49,22 @@ export const paystackWebhook = async (req, res) => {
       return res.status(200).send("Already processed");
     }
 
-    // We need the farmer's coordinates to calculate distance
+    const buyerProfile = await Buyer.findOne({
+      userId: transaction.user,
+    }).session(session);
+
+    if (!buyerProfile) {
+      console.error(
+        `CRITICAL: Buyer profile missing for User ${transaction.user}`,
+      );
+      await session.abortTransaction();
+      return res.status(200).send("Buyer profile missing");
+    }
+
     const cart = await Cart.findById(transaction.cartId)
       .populate({
         path: "items.product",
-        populate: { path: "farmer", select: "location" }, // Get coords
+        populate: { path: "farmer", select: "location" },
       })
       .session(session);
 
@@ -64,16 +76,14 @@ export const paystackWebhook = async (req, res) => {
       return res.status(200).send("Cart empty");
     }
 
-    // CORE LOGIC: SPLIT ORDERS & PREPARE INVENTORY
+    // Splitting logic
     const checkoutGroupId = crypto.randomUUID();
     const deliveryCode = Math.floor(1000 + Math.random() * 9000).toString();
-
     const ordersByFarmer = {};
     const bulkInventoryUpdates = [];
 
     for (const item of cart.items) {
       const product = item.product;
-
       if (!product) continue;
 
       bulkInventoryUpdates.push({
@@ -108,51 +118,79 @@ export const paystackWebhook = async (req, res) => {
     const orderPromises = Object.keys(ordersByFarmer).map((farmerId) => {
       const farmerData = ordersByFarmer[farmerId];
 
-      // CALCULATE DISTANCE & DELIVERY ===
+      let buyerLat = null;
+      let buyerLng = null;
+      const tAddr = transaction.deliveryAddress;
+
+      // Check for Flat Format (what your current data has)
+      if (
+        tAddr &&
+        (tAddr.lat || tAddr.latitude) &&
+        (tAddr.lng || tAddr.longitude)
+      ) {
+        buyerLat = tAddr.lat || tAddr.latitude;
+        buyerLng = tAddr.lng || tAddr.longitude;
+      }
+      // Check for Nested GeoJSON Format (what your schema expects)
+      else if (tAddr?.location?.coordinates?.length === 2) {
+        buyerLng = tAddr.location.coordinates[0];
+        buyerLat = tAddr.location.coordinates[1];
+      }
+
+      // Extract Farmer Coordinates
+      let farmerLat = null;
+      let farmerLng = null;
+      if (farmerData.farmerLocation?.coordinates?.length === 2) {
+        farmerLng = farmerData.farmerLocation.coordinates[0];
+        farmerLat = farmerData.farmerLocation.coordinates[1];
+      }
+
+      // === 2. CALCULATE DISTANCE ===
       let distance = 0;
-
-      // Ensure we have both locations before calculating
-      if (farmerData.farmerLocation && transaction.deliveryAddress?.location) {
-        // Transaction location is stored as { location: { coordinates: [lng, lat] } }
-        const buyerLng = transaction.deliveryAddress.location.coordinates[0];
-        const buyerLat = transaction.deliveryAddress.location.coordinates[1];
-
-        const farmerLng = farmerData.farmerLocation.coordinates[0];
-        const farmerLat = farmerData.farmerLocation.coordinates[1];
-
+      // Ensure we have all 4 points before calculating
+      if (buyerLat && buyerLng && farmerLat && farmerLng) {
         distance = calculateDistance(buyerLat, buyerLng, farmerLat, farmerLng);
+      } else {
+        console.warn(
+          `Missing coordinates for Transaction ${reference}. Using default delivery fee.`,
+        );
       }
 
       const deliveryFee = getDeliveryCost(distance);
-
-      //  CALCULATE COMMISSIONS ===
       const platformFee = getPlatformFee(farmerData.subtotal);
-
-      // Farmer Payout = (Subtotal + Delivery) - Platform Fee
-      const farmerPayout = farmerData.subtotal + deliveryFee - platformFee;
-
+      const farmerPayout = farmerData.subtotal - platformFee;
       const totalAmount = farmerData.subtotal + deliveryFee;
+
+      // Convert whatever format we received into strict GeoJSON for the Order model
+      const formattedDeliveryAddress = {
+        fullName: tAddr.fullName,
+        phone: tAddr.phone,
+        address: tAddr.address,
+        city: tAddr.city,
+        location: {
+          type: "Point",
+          // Default to [0,0] if coordinates missing to prevent Schema Error
+          coordinates: [buyerLng || 0, buyerLat || 0],
+        },
+      };
 
       return Order.create(
         [
           {
             checkoutGroupId,
-            buyer: transaction.user,
+            buyer: buyerProfile._id,
             farmer: farmerId,
             items: farmerData.items,
-
-            // Financials
             subtotal: farmerData.subtotal,
             deliveryFee,
-            platformFee, // Saved for Analytics
-            farmerPayout, // Saved for Wallet Credit
+            platformFee,
+            farmerPayout,
             totalAmount,
-
             paymentStatus: "Paid",
             paymentRef: reference,
             status: "Pending",
             deliveryCode,
-            deliveryAddress: transaction.deliveryAddress,
+            deliveryAddress: formattedDeliveryAddress, //
           },
         ],
         { session },
@@ -161,16 +199,13 @@ export const paystackWebhook = async (req, res) => {
 
     await Promise.all(orderPromises);
 
-    // EXECUTE INVENTORY UPDATES
     if (bulkInventoryUpdates.length > 0) {
       await Product.bulkWrite(bulkInventoryUpdates, { session });
     }
 
-    //  CLEAR CART
     cart.items = [];
     await cart.save({ session });
 
-    // UPDATE TRANSACTION STATUS
     transaction.status = "SUCCESS";
     await transaction.save({ session });
 
@@ -181,7 +216,6 @@ export const paystackWebhook = async (req, res) => {
   } catch (error) {
     await session.abortTransaction();
     session.endSession();
-
     console.error("Webhook Logic Error:", error);
     return res.status(500).send("Internal Server Error");
   }
