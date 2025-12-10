@@ -28,6 +28,7 @@ authRouter.get("/logout", (_, res) => {
     sameSite: "none",
     expires: new Date(0),
     path: "/",
+    domain:process.env.COOKIE_DOMAIN||undefined
   });
 
   return response.success(200, "Logged out successfully");
