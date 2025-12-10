@@ -15,6 +15,7 @@ import productsRouter from "./routes/products.route.js";
 import orderRouter from "./routes/order.route.js";
 import cartRouter from "./routes/cart.route.js";
 import webhookRoutes from "./routes/webhook.routes.js";
+import dashboardRoutes from "./routes/dashboard.route.js";
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use("/api/v1", productsRouter);
 app.use("/api/v1", orderRouter);
 app.use("/api/v1", cartRouter);
 app.use("/api/v1", webhookRoutes);
+app.use("/api/v1", dashboardRoutes);
 
 // DB connection
 DB();
