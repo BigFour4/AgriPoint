@@ -1,5 +1,6 @@
 import { Product } from "../models/product.model.js";
 import Farmer from "../models/farmer.model.js";
+import User from "../models/user.model.js";
 import { CustomResponse } from "../utils/response.js";
 import Joi from "joi";
 import { cloudinary } from "../config/cloudinary.js";
@@ -12,6 +13,17 @@ const productSchema = Joi.object({
   price: Joi.number().min(100).required(),
   quantity: Joi.number().min(1).required(),
   unit: Joi.string().min(3).required(),
+  images: Joi.any().optional(),
+});
+
+const updateProductSchema = Joi.object({
+  name: Joi.string().min(3),
+  description: Joi.string().min(3),
+  category: Joi.string().min(3),
+  price: Joi.number().min(100),
+  quantity: Joi.number().min(1),
+  unit: Joi.string().min(3),
+  images: Joi.any().optional(),
 });
 
 export const createProduct = async (req, res) => {
@@ -87,6 +99,97 @@ export const createProduct = async (req, res) => {
             error: error.message,
           }
         : null,
+    );
+  }
+};
+
+export const updateProduct = async (req, res) => {
+  const response = new CustomResponse(res);
+
+  try {
+    const { id } = req.params; // Product ID from URL
+
+    // Validate Input
+    const { error } = updateProductSchema.validate(req.body);
+    if (error) throw { status: 400, message: error.details[0].message };
+
+    // Check Role
+    if (req.user.role !== "farmer") {
+      throw { status: 403, message: "Access Denied" };
+    }
+
+    // Find Farmer Profile
+    const currentUser = await Farmer.findOne({ userId: req.user.id });
+    if (!currentUser) {
+      throw { status: 404, message: "Farmer profile not found." };
+    }
+
+    if (currentUser.status !== "verified") {
+      throw { status: 403, message: "Account not verified." };
+    }
+
+    // Find the Product
+    const product = await Product.findById(id);
+    if (!product) {
+      throw { status: 404, message: "Product not found." };
+    }
+
+    // Ensure the product belongs to the logged-in farmer
+    if (product.farmer.toString() !== currentUser._id.toString()) {
+      throw {
+        status: 403,
+        message: "You are not authorized to update this product.",
+      };
+    }
+
+    // Handle New Images (Upload & Append)
+    let newImageUrls = [];
+    if (req.files && req.files.length > 0) {
+      newImageUrls = req.files.map((file) => file.path || file.secure_url);
+    }
+
+    // Update Fields
+    const { name, category, price, quantity, unit, description } = req.body;
+
+    if (name) product.name = name;
+    if (category) product.category = category;
+    if (price) product.price = Number(price);
+    if (quantity) product.quantity = Number(quantity);
+    if (unit) product.unit = unit;
+    if (description) product.description = description;
+
+    // Append new images to existing ones (if any)
+    if (newImageUrls.length > 0) {
+      product.images = [...product.images, ...newImageUrls];
+    }
+
+    // Optional: Refresh Search Tags if name/category changed
+    // if (name || category) {
+    //   product.tags = [
+    //     ...product.name.toLowerCase().split(" "),
+    //     product.category.toLowerCase(),
+    //     currentUser.farmName?.toLowerCase(),
+    //   ].filter(Boolean);
+    // }
+
+    await product.save();
+
+    return response.success(200, "Product updated successfully", product);
+  } catch (error) {
+    console.error("Update Product Error:", error);
+
+    // ROLLBACK: Delete newly uploaded images if DB update fails
+    if (req.files && req.files.length > 0) {
+      const deletePromises = req.files.map((file) =>
+        cloudinary.uploader.destroy(file.filename),
+      );
+      await Promise.all(deletePromises);
+    }
+
+    const statusCode = error.status || 500;
+    return response.error(
+      statusCode,
+      error.message || "Failed to update product",
     );
   }
 };
@@ -223,8 +326,15 @@ export const getMyInventory = async (req, res) => {
       status, // e.g., 'Low Stock', 'Out of Stock'
     } = req.query;
 
+    const farmer = await Farmer.findOne({ userId: req.user.id });
+    if (!farmer) {
+      return response.error(404, "Farmer not found");
+    }
+
+    const farmerId = farmer._id;
+
     // 1. Base Query: Restrict to THIS farmer
-    const query = { farmer: req.user.id };
+    const query = { farmer: farmerId };
 
     // 2. Add Search (Name search)
     if (search) {
