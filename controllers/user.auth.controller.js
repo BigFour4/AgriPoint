@@ -145,6 +145,7 @@ export const signin = async (req, res) => {
       secure: true,
       sameSite: "none",
       path: "/",
+      domain: process.env.COOKIE_DOMAIN || undefined,
     });
 
     // Send success response
