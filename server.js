@@ -45,15 +45,6 @@ app.use("/api/v1", orderRouter);
 app.use("/api/v1", cartRouter);
 app.use("/api/v1", webhookRoutes);
 
-app.get("/api/v1/debug-connection", (req, res) => {
-  res.json({
-    protocol: req.protocol, // Should be "https"
-    secure: req.secure, // Should be true
-    ip: req.ip,
-    headers: req.headers["x-forwarded-proto"], // Should be "https"
-  });
-});
-
 // DB connection
 DB();
 
