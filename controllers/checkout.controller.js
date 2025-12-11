@@ -146,7 +146,7 @@ export const initializePayment = async (req, res) => {
       {
         email: userEmail,
         amount: grandTotal * 100, // Kobo
-        callback_url: `${process.env.FRONTEND_URL}/checkout/verify`, // Redirects user back to Frontend
+        callback_url: `${process.env.FRONTEND_URL}/dashboard/buyer/payment/verify`, // Redirects user back to Frontend
         reference: reference,
       },
       {
